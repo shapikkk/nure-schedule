@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { getSchedule, Lesson } from "../api/schedule";
+import { getSchedule, Lesson, LegendItem, ScheduleData } from "../api/schedule";
 import { apiUrl } from "@/constants/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Calendar, MapPin, Video, Sun, Moon, ChevronDown } from "lucide-react";
+import { MapPin, Video, Sun, Moon, ChevronDown } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 
@@ -42,13 +42,37 @@ const formatUADateHeader = (dateStr: string) => {
   return [dayName, parts[1] ? parts[1].trim() : ""];
 };
 
-const globalScheduleCache: Record<string, Lesson[]> = {};
+const formatLegendText = (text: string) => {
+  if (!text) return null;
+  const regex = /([А-ЯІЄЇҐ][а-яієїґ'’\-]+ [А-ЯІЄЇҐ]\.\s?[А-ЯІЄЇҐ]\.)/g;
+  const parts = text.split(regex);
+  
+  return parts.map((part, index) => {
+    if (index % 2 === 1) {
+      const encoded = encodeURIComponent(part.trim());
+      return (
+        <a 
+          key={index}
+          href={`https://nure.ua/?s=${encoded}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-blue-500 hover:text-blue-400 dark:text-blue-400 dark:hover:text-blue-300 underline underline-offset-4 decoration-blue-500/30 hover:decoration-blue-500 transition-colors"
+        >
+          {part}
+        </a>
+      );
+    }
+    return <span key={index}>{part}</span>;
+  });
+};
+
+const globalScheduleCache: Record<string, ScheduleData> = {};
 const globalGroupNameCache = { value: "" };
 
 function ScheduleCardSkeleton() {
   return (
     <Card className="border-none shadow-sm dark:bg-zinc-900/50 overflow-hidden ring-1 ring-zinc-200/60 dark:ring-zinc-800">
-      <CardContent className="p-4 flex flex-col gap-2.5">
+      <CardContent className="p-3 md:p-4 flex flex-col gap-2.5">
         <div className="flex items-end justify-between border-b border-zinc-100 dark:border-zinc-800/60 pb-2.5">
           <Skeleton className="h-4 w-12" />
           <Skeleton className="h-5 w-14 rounded-full" />
@@ -106,6 +130,7 @@ const getCardGlowClass = (type?: string) => {
 
 export default function Home() {
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [legend, setLegend] = useState<LegendItem[]>([]);
   const [loading, setLoading] = useState(false);
   
   const [period, setPeriod] = useState<Period>('current_week'); 
@@ -150,7 +175,6 @@ export default function Home() {
   }, [groupId]);
 
   const applyCustomPeriodAndFetch = () => {
-    setIsPickerOpen(false);
     fetchSchedule();
   };
 
@@ -205,13 +229,16 @@ export default function Home() {
     const cacheKey = `${groupId}_${firstDate}_${lastDate}_${groupNameStr}`;
 
     if (globalScheduleCache[cacheKey]) {
-      setLessons(prev => JSON.stringify(prev) === JSON.stringify(globalScheduleCache[cacheKey]) ? prev : globalScheduleCache[cacheKey]);
+      const cached = globalScheduleCache[cacheKey];
+      setLessons(prev => JSON.stringify(prev) === JSON.stringify(cached.lessons) ? prev : cached.lessons);
+      setLegend(prev => JSON.stringify(prev) === JSON.stringify(cached.legend) ? prev : cached.legend);
       setLoading(false);
       
       getSchedule(groupId, firstDate, lastDate, groupNameStr)
         .then(data => {
           globalScheduleCache[cacheKey] = data;
-          setLessons(prev => JSON.stringify(prev) === JSON.stringify(data) ? prev : data);
+          setLessons(prev => JSON.stringify(prev) === JSON.stringify(data.lessons) ? prev : data.lessons);
+          setLegend(prev => JSON.stringify(prev) === JSON.stringify(data.legend) ? prev : data.legend);
         })
         .catch(() => {});
         
@@ -222,7 +249,8 @@ export default function Home() {
     getSchedule(groupId, firstDate, lastDate, groupNameStr)
       .then(data => {
         globalScheduleCache[cacheKey] = data;
-        setLessons(prev => JSON.stringify(prev) === JSON.stringify(data) ? prev : data);
+        setLessons(prev => JSON.stringify(prev) === JSON.stringify(data.lessons) ? prev : data.lessons);
+        setLegend(prev => JSON.stringify(prev) === JSON.stringify(data.legend) ? prev : data.legend);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -311,20 +339,20 @@ export default function Home() {
         
         <div className="sticky top-4 z-50 flex flex-col items-center px-4 mb-10 pt-2 pointer-events-none">
           
-          <div className="flex items-center gap-1.5 p-1.5 rounded-full bg-white/75 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/60 dark:border-zinc-800/60 shadow-lg pointer-events-auto">
+          <div className="flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-[1.5rem] sm:rounded-full bg-white/75 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/60 dark:border-zinc-800/60 shadow-lg pointer-events-auto max-w-[98vw] sm:max-w-none w-full sm:w-auto overflow-hidden sm:overflow-visible">
             
-            <div className="flex items-center pl-4 pr-3 py-1.5 select-none text-zinc-900 dark:text-zinc-100">
-              <Calendar className="w-4 h-4 mr-2.5 opacity-80" />
-              <span className="font-semibold tracking-tight text-sm">{groupNameStr || "Завантаження..."}</span>
+            <div className="flex items-center pl-3.5 sm:pl-4 pr-1.5 sm:pr-3 py-1.5 sm:py-2 select-none text-zinc-900 dark:text-zinc-100 shrink min-w-[70px]">
+              <img src="/favicon.svg" alt="Logo" className="w-5 h-5 mr-2 sm:mr-2.5 shrink-0" />
+              <span className="font-semibold tracking-tight text-[13px] sm:text-sm truncate max-w-[100px] sm:max-w-none">{groupNameStr || "Завантаження..."}</span>
             </div>
 
-            <div className="w-px h-6 bg-zinc-200 dark:bg-zinc-800 mx-1" />
+            <div className="w-px h-6 sm:h-7 bg-zinc-200 dark:bg-zinc-800 mx-1 shrink-0" />
             
-            <div className="relative group min-w-[210px]">
+            <div className="relative group shrink-0 min-w-[145px] sm:min-w-[210px] flex-1">
               <select 
                 value={period} 
                 onChange={(e) => setPeriod(e.target.value as Period)}
-                className="w-full appearance-none bg-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:bg-zinc-100 dark:focus:bg-zinc-800 text-sm font-medium text-zinc-800 dark:text-zinc-200 rounded-full py-2 pl-4 pr-10 outline-none transition-colors cursor-pointer"
+                className="w-full appearance-none bg-transparent hover:bg-zinc-100 dark:hover:bg-zinc-800 focus:bg-zinc-100 dark:focus:bg-zinc-800 text-[13px] sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 rounded-full py-2 sm:py-2.5 pl-2.5 sm:pl-4 pr-8 sm:pr-10 outline-none transition-colors cursor-pointer truncate"
               >
                 <option value="current_week">На поточний тиждень</option>
                 <option value="next_week">На наступний тиждень</option>
@@ -332,18 +360,18 @@ export default function Home() {
                 <option value="tomorrow">На завтра</option>
                 <option value="custom">За обраними датами</option>
               </select>
-              <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none" />
+              <ChevronDown className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 pointer-events-none shrink-0" />
             </div>
 
-            <div className="w-px h-6 bg-zinc-200 dark:bg-zinc-800 mx-1" />
+            <div className="w-px h-6 sm:h-7 bg-zinc-200 dark:bg-zinc-800 mx-1 shrink-0" />
 
             <Button 
               variant="ghost" 
               size="icon" 
-              className="rounded-full w-9 h-9 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 mr-1"
+              className="rounded-full w-9 h-9 sm:w-10 sm:h-10 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 mr-0.5 sm:mr-1 shrink-0"
               onClick={toggleTheme}
             >
-              {theme === 'light' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {theme === 'light' ? <Sun className="w-4 h-4 sm:w-5 sm:h-5" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
             </Button>
           </div>
 
@@ -353,28 +381,28 @@ export default function Home() {
             }`}
           >
             <div className="overflow-hidden">
-              <div className="p-4 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-2xl border border-zinc-200/60 dark:border-zinc-800/60 shadow-xl rounded-2xl flex flex-col sm:flex-row items-end gap-4 transform-gpu">
-                <div className="flex gap-4">
-                  <div className="space-y-1.5 flex-1 w-[160px]">
-                    <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest px-1">Початкова дата</label>
+              <div className="p-3 sm:p-4 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-2xl border border-zinc-200/60 dark:border-zinc-800/60 shadow-xl rounded-2xl flex flex-col sm:flex-row items-stretch sm:items-end gap-3 sm:gap-4 transform-gpu w-[90vw] sm:w-auto max-w-full">
+                <div className="flex gap-3 sm:gap-4">
+                  <div className="space-y-1.5 flex-1 sm:w-[160px] min-w-0">
+                    <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest px-1 truncate">Початк. дата</label>
                     <input 
                       type="date" 
                       value={customStart} 
                       onChange={(e) => setCustomStart(e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 px-3 py-2 text-sm shadow-sm transition-colors placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-950 dark:focus-visible:ring-zinc-300 dark:text-zinc-100"
+                      className="flex h-10 w-full rounded-md border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 px-2 sm:px-3 py-2 text-[13px] sm:text-sm shadow-sm transition-colors placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-950 dark:focus-visible:ring-zinc-300 dark:text-zinc-100"
                     />
                   </div>
-                  <div className="space-y-1.5 flex-1 w-[160px]">
-                    <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest px-1">Кінцева дата</label>
+                  <div className="space-y-1.5 flex-1 sm:w-[160px] min-w-0">
+                    <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest px-1 truncate">Кінцева дата</label>
                     <input 
                       type="date" 
                       value={customEnd} 
                       onChange={(e) => setCustomEnd(e.target.value)}
-                      className="flex h-10 w-full rounded-md border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 px-3 py-2 text-sm shadow-sm transition-colors placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-950 dark:focus-visible:ring-zinc-300 dark:text-zinc-100"
+                      className="flex h-10 w-full rounded-md border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 px-2 sm:px-3 py-2 text-[13px] sm:text-sm shadow-sm transition-colors placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-950 dark:focus-visible:ring-zinc-300 dark:text-zinc-100"
                     />
                   </div>
                 </div>
-                <Button onClick={applyCustomPeriodAndFetch} className="w-full sm:w-auto h-10 px-6 font-semibold shadow-sm">
+                <Button onClick={applyCustomPeriodAndFetch} className="w-full sm:w-auto h-10 px-6 font-semibold shadow-sm shrink-0">
                   Застосувати
                 </Button>
               </div>
@@ -385,9 +413,15 @@ export default function Home() {
         <div className="pb-16 px-4 sm:px-6 max-w-[1800px] mx-auto min-h-screen">
           <ScrollArea className="w-full pb-6" type="hover">
             {loading ? (
-              <div className="flex gap-6 items-start w-max min-w-full p-4 pb-8">
+              <div 
+                className={`flex gap-6 items-start flex-col w-full p-4 pb-8 ${
+                  period === 'custom' 
+                    ? 'md:flex-row md:flex-wrap md:w-full' 
+                    : 'md:flex-row md:flex-nowrap md:w-max'
+                }`}
+              >
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="flex flex-col gap-5 w-[85vw] sm:w-[320px] shrink-0">
+                  <div key={i} className="flex flex-col gap-5 w-full sm:w-[320px] shrink-0">
                     <div className="flex flex-col mb-6 px-1 shrink-0">
                       <div className="flex items-center gap-3">
                         <Skeleton className="h-8 w-16 rounded-md" />
@@ -405,13 +439,19 @@ export default function Home() {
                 ))}
               </div>
             ) : (
-              <div className="flex gap-6 items-start w-max min-w-full p-4 pb-8">
+              <div 
+                className={`flex gap-6 items-start flex-col w-full p-4 pb-8 ${
+                  period === 'custom' 
+                    ? 'md:flex-row md:flex-wrap md:w-full' 
+                    : 'md:flex-row md:flex-nowrap md:w-max'
+                }`}
+              >
               {gridDates.map((dateStr) => {
                 const dayLessons = groupedLessons[dateStr] || [];
                 const [dayStr, datePart] = formatUADateHeader(dateStr);
                 
                 return (
-                  <div key={dateStr} className="flex flex-col gap-5 w-[85vw] sm:w-[320px] shrink-0">
+                  <div key={dateStr} className="flex flex-col gap-5 w-full sm:w-[320px] shrink-0">
                     
                     <div className="flex flex-col mb-6 px-1 shrink-0 group">
                       <div className="flex items-center gap-3">
@@ -436,7 +476,7 @@ export default function Home() {
                           
                           return (
                             <Card key={i} className={`border-none shadow-sm dark:bg-zinc-900/50 overflow-hidden hover:shadow-md transition-all duration-300 ${getCardGlowClass(lesson.type)}`}>
-                              <CardContent className="p-4 flex flex-col gap-2.5">
+                              <CardContent className="p-3 md:p-4 flex flex-col gap-2.5">
                                 
                                 <div className="flex items-end justify-between border-b border-zinc-100 dark:border-zinc-800/60 pb-2.5">
                                   <div className="font-bold text-[15px] tracking-tight text-zinc-900 dark:text-zinc-100 leading-none">
@@ -485,6 +525,50 @@ export default function Home() {
             )}
             <ScrollBar orientation="horizontal" className="hidden sm:flex" />
           </ScrollArea>
+
+          <div className="mt-10 sm:mt-14 w-full">
+            <div className="flex items-center gap-3 mb-6 px-1">
+              <h2 className="text-2xl sm:text-3xl font-black text-zinc-900 dark:text-zinc-100 tracking-tight">
+                Інформація про предмети та викладачів
+              </h2>
+            </div>
+            
+            {loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Card key={i} className="border-none shadow-sm dark:bg-zinc-900/50 overflow-hidden ring-1 ring-zinc-200/60 dark:ring-zinc-800">
+                    <CardContent className="p-4 flex flex-col gap-2">
+                      <Skeleton className="h-6 w-20 rounded-md" />
+                      <Skeleton className="h-4 w-full mt-2" />
+                      <Skeleton className="h-4 w-4/5" />
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            ) : legend.length === 0 ? (
+              <div className="flex items-center justify-center py-10 rounded-2xl bg-zinc-50 dark:bg-zinc-900/30 border border-zinc-200/60 dark:border-zinc-800/40 text-zinc-400 dark:text-zinc-500 font-medium text-sm shadow-sm ring-1 ring-zinc-200/60 dark:ring-zinc-800">
+                Немає інформації про предмети
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+                {legend.map((item, i) => (
+                  <Card key={i} className="border-none shadow-sm dark:bg-zinc-900/50 overflow-hidden hover:shadow-md transition-all duration-300 ring-1 ring-zinc-200/60 dark:ring-zinc-800 hover:ring-zinc-300 dark:hover:ring-zinc-700 bg-white/50 dark:bg-zinc-900/40 backdrop-blur-sm">
+                    <CardContent className="p-4 sm:p-5 flex flex-col gap-2.5">
+                      <div className="inline-flex w-max">
+                        <Badge variant="secondary" className="font-bold text-sm px-2.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border-none">
+                          {item.shortName}
+                        </Badge>
+                      </div>
+                      <p className="text-[13px] sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-medium">
+                        {formatLegendText(item.fullName)}
+                      </p>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+
         </div>
       </ScrollArea>
     </div>

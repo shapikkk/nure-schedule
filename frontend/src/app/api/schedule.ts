@@ -9,9 +9,20 @@ export type Lesson = {
   type?: string;
 };
 
+export type LegendItem = {
+  shortName: string;
+  fullName: string;
+};
+
+export type ScheduleData = {
+  lessons: Lesson[];
+  legend: LegendItem[];
+};
+
 type ScheduleResponse = {
   ok: boolean;
   lessons: Lesson[];
+  legend?: LegendItem[];
   error?: string;
 };
 
@@ -20,7 +31,7 @@ export async function getSchedule(
     firstDate: string,
     lastDate: string,
     groupName?: string
-): Promise<Lesson[]> {
+): Promise<ScheduleData> {
   const url = new URL(`${apiUrl}/schedule`);
   url.searchParams.append("groupId", groupId);
   url.searchParams.append("firstDate", firstDate);
@@ -40,5 +51,5 @@ export async function getSchedule(
     throw new Error(data.error || "Failed to fetch schedule");
   }
 
-  return data.lessons;
+  return { lessons: data.lessons, legend: data.legend || [] };
 }

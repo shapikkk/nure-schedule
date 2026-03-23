@@ -30,7 +30,7 @@ app.get("/api/schedule", async (req, res) => {
   if (scheduleCache.has(cacheKey)) {
     const cachedData = scheduleCache.get(cacheKey);
     if (Date.now() - cachedData.timestamp < CACHE_TTL) {
-      return res.json({ ok: true, lessons: cachedData.lessons });
+      return res.json({ ok: true, lessons: cachedData.lessons, legend: cachedData.legend || [] });
     } else {
       scheduleCache.delete(cacheKey);
     }
@@ -61,6 +61,28 @@ app.get("/api/schedule", async (req, res) => {
       skip_empty_lines: true,
       delimiter: ','
     });
+
+    // Fetch HTML for the legend because CSV doesn't contain it
+    const htmlUrl = `https://cist2.nure.ua/ias/app/tt/WEB_IAS_TT_GNR_RASP.GEN_GROUP_POTOK_RASP?ATypeDoc=1&Aid_group=${groupId}&Aid_potok=0&ADateStart=${firstDate}&ADateEnd=${lastDate}&AMultiWorkSheet=0`;
+    const htmlResponse = await fetch(htmlUrl, {
+      agent: httpsAgent,
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+    });
+    
+    const htmlBuffer = await htmlResponse.arrayBuffer();
+    const htmlText = iconv.decode(Buffer.from(htmlBuffer), "win1251");
+    
+    const legend = [];
+    const legendRegex = /<td class="name"><a[^>]*>(.*?)<\/a><\/td><td>([\s\S]*?)<\/td><\/tr>/g;
+    let match;
+    while ((match = legendRegex.exec(htmlText)) !== null) {
+      const shortName = match[1].trim();
+      const fullNameRaw = match[2];
+      const fullName = fullNameRaw.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+      if (shortName && fullName) {
+        legend.push({ shortName, fullName });
+      }
+    }
 
     if (groupName) {
       records = records.filter(record => {
@@ -120,10 +142,11 @@ app.get("/api/schedule", async (req, res) => {
 
     scheduleCache.set(cacheKey, {
       timestamp: Date.now(),
-      lessons: lessons
+      lessons,
+      legend
     });
 
-    res.json({ ok: true, lessons });
+    res.json({ ok: true, lessons, legend });
 
   } catch (err) {
     console.error("Error:", err.message);
@@ -168,6 +191,10 @@ app.get("/api/group/:id", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Backend running on http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`Backend running on http://localhost:${PORT}`);
+  });
+}
+
+export default app;
