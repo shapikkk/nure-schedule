@@ -382,8 +382,8 @@ export default function Home() {
           >
             <div className="overflow-hidden">
               <div className="p-3 sm:p-4 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-2xl border border-zinc-200/60 dark:border-zinc-800/60 shadow-xl rounded-2xl flex flex-col sm:flex-row items-stretch sm:items-end gap-3 sm:gap-4 transform-gpu w-[90vw] sm:w-auto max-w-full">
-                <div className="flex gap-3 sm:gap-4">
-                  <div className="space-y-1.5 flex-1 sm:w-[160px] min-w-0">
+                <div className="flex flex-col sm:flex-row gap-4">
+                  <div className="space-y-1.5 w-full sm:w-[160px] min-w-0">
                     <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest px-1 truncate">Початк. дата</label>
                     <input 
                       type="date" 
@@ -392,7 +392,7 @@ export default function Home() {
                       className="flex h-10 w-full rounded-md border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-950/90 px-2 sm:px-3 py-2 text-[13px] sm:text-sm shadow-sm transition-colors placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-950 dark:focus-visible:ring-zinc-300 dark:text-zinc-100"
                     />
                   </div>
-                  <div className="space-y-1.5 flex-1 sm:w-[160px] min-w-0">
+                  <div className="space-y-1.5 w-full sm:w-[160px] min-w-0">
                     <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest px-1 truncate">Кінцева дата</label>
                     <input 
                       type="date" 
@@ -421,7 +421,7 @@ export default function Home() {
                 }`}
               >
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="flex flex-col gap-5 w-full sm:w-[320px] shrink-0">
+                  <div key={i} className="flex flex-col gap-5 w-full sm:w-[300px] lg:w-[240px] xl:w-[280px] 2xl:w-[320px] shrink-0">
                     <div className="flex flex-col mb-6 px-1 shrink-0">
                       <div className="flex items-center gap-3">
                         <Skeleton className="h-8 w-16 rounded-md" />
@@ -451,7 +451,7 @@ export default function Home() {
                 const [dayStr, datePart] = formatUADateHeader(dateStr);
                 
                 return (
-                  <div key={dateStr} className="flex flex-col gap-5 w-full sm:w-[320px] shrink-0">
+                  <div key={dateStr} className="flex flex-col gap-5 w-full sm:w-[300px] lg:w-[240px] xl:w-[280px] 2xl:w-[320px] shrink-0">
                     
                     <div className="flex flex-col mb-6 px-1 shrink-0 group">
                       <div className="flex items-center gap-3">
