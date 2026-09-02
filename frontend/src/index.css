@@ -110,11 +110,59 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Single source of truth for the page ground. The old setup put the dark
+   background on a wrapper <div> inside #root while <body> stayed light, so any
+   area the wrapper didn't cover -- the strip revealed when the mobile URL bar
+   collapses, and the overscroll bounce at both ends -- rendered as a white bar. */
+:root {
+  --app-bg: oklch(0.985 0 0); /* zinc-50 */
+}
+
+.dark {
+  --app-bg: oklch(0.145 0 0); /* zinc-950 */
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
+  html {
+    background-color: var(--app-bg);
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
+    background-color: var(--app-bg);
+    /* Kill the bounce that would expose the html ground behind the app. */
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Tap targets shouldn't flash a grey box on Android. */
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

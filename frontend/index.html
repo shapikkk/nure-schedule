@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="uk">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -7,11 +7,42 @@
     <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Nure Schedule" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <link rel="manifest" href="/site.webmanifest" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Nure Schedule</title>
+    <!-- viewport-fit=cover lets the app paint under the notch and home
+         indicator; the layout pays it back with env(safe-area-inset-*). -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <!-- Updated at runtime by useTheme so the status/URL bar matches the app. -->
+    <meta name="theme-color" content="#09090b" />
+    <title>Розклад НУРЕ</title>
+    <script>
+      // Resolve the theme before first paint. Without this the page renders one
+      // frame in the wrong palette, which reads as a white flash on launch.
+      (function () {
+        try {
+          var stored = localStorage.getItem("theme");
+          var theme =
+            stored === "light" || stored === "dark"
+              ? stored
+              : window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "light"
+                : "dark";
+          document.documentElement.classList.toggle("dark", theme === "dark");
+          document.documentElement.style.colorScheme = theme;
+          document.documentElement.style.backgroundColor =
+            theme === "dark" ? "#09090b" : "#fafafa";
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute("content", theme === "dark" ? "#09090b" : "#fafafa");
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-zinc-50 dark:bg-zinc-950">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
