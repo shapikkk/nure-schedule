@@ -6,6 +6,7 @@ const EXIT_MS = 220;
 /** Past this many pixels (or a decisive flick) the drag becomes a dismissal. */
 const DISMISS_PX = 90;
 const DISMISS_VELOCITY = 0.5;
+const INTERACTIVE = "button, a, input, select, textarea, [role='button']";
 
 type SheetProps = {
   open: boolean;
@@ -29,6 +30,11 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
   const [dragging, setDragging] = React.useState(false);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ startY: number; startTime: number } | null>(null);
+  const onCloseRef = React.useRef(onClose);
+
+  React.useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   // Mount first, flip to visible on the next frame so the entry transition runs.
   React.useEffect(() => {
@@ -57,7 +63,7 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
     }, 0);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     const { overflow, paddingRight } = document.body.style;
     // Compensate for the scrollbar we're about to remove, or desktop shifts.
@@ -72,9 +78,10 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
       document.body.style.paddingRight = paddingRight;
       opener?.focus({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as Element).closest(INTERACTIVE)) return;
     drag.current = { startY: e.clientY, startTime: performance.now() };
     setDragging(true);
     e.currentTarget.setPointerCapture(e.pointerId);

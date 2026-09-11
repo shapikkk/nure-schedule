@@ -2,7 +2,7 @@ import { CalendarOff } from "lucide-react";
 import type { Lesson } from "@/app/api/schedule";
 import { cn } from "@/lib/utils";
 import { formatDayMonth, formatWeekdayLong, formatWeekdayShort, isSameDay, startOfDay } from "@/lib/date";
-import { LessonCard } from "./LessonCard";
+import { LessonCard, LessonCardSkeleton } from "./LessonCard";
 import type { SubjectInfo } from "./legend";
 
 type Props = {
@@ -13,9 +13,19 @@ type Props = {
   variant: "page" | "column";
   /** Abbreviation -> full course, built once from the legend. */
   subjects?: Record<string, SubjectInfo>;
+  loading?: boolean;
+  skeletonCards?: number;
 };
 
-export function DayColumn({ date, lessons, nowMinutes, variant, subjects = {} }: Props) {
+export function DayColumn({
+  date,
+  lessons,
+  nowMinutes,
+  variant,
+  subjects = {},
+  loading = false,
+  skeletonCards = 3,
+}: Props) {
   const isToday = isSameDay(date, startOfDay(new Date()));
   const page = variant === "page";
 
@@ -54,7 +64,13 @@ export function DayColumn({ date, lessons, nowMinutes, variant, subjects = {} }:
         </div>
       )}
 
-      {lessons.length === 0 ? (
+      {loading ? (
+        <div className="pointer-events-none flex flex-col gap-3" aria-hidden>
+          {Array.from({ length: skeletonCards }, (_, i) => (
+            <LessonCardSkeleton key={i} index={i} />
+          ))}
+        </div>
+      ) : lessons.length === 0 ? (
         <div
           className={cn(
             "flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 text-zinc-400 dark:border-zinc-800 dark:text-zinc-600",

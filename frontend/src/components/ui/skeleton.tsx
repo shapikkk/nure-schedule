@@ -1,6 +1,8 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
+export const skeletonFill = "animate-pulse bg-zinc-900/10 text-transparent select-none dark:bg-zinc-50/10"
+
 function Skeleton({
   className,
   ...props
@@ -13,4 +15,16 @@ function Skeleton({
   )
 }
 
-export { Skeleton }
+function SkeletonText({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLSpanElement>) {
+  return (
+    <span
+      className={cn(skeletonFill, "rounded-[0.3em] box-decoration-clone", className)}
+      {...props}
+    />
+  )
+}
+
+export { Skeleton, SkeletonText }

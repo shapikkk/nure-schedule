@@ -5,7 +5,7 @@ import { apiUrl } from "@/constants/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { SkeletonText, skeletonFill } from "@/components/ui/skeleton";
 import { DayColumn } from "@/components/schedule/DayColumn";
 import { DayPager } from "@/components/schedule/DayPager";
 import { PeriodSheet } from "@/components/schedule/PeriodSheet";
@@ -23,6 +23,7 @@ import {
 import { useIsDesktop } from "@/hooks/useMediaQuery";
 import { useTheme } from "@/hooks/useTheme";
 import { formatDate, isSameDay, parseUADate, startOfDay, toKey } from "@/lib/date";
+import { cn } from "@/lib/utils";
 
 /** Survives remounts (StrictMode, route changes) — not a persistence layer. */
 const scheduleCache: Record<string, ScheduleData> = {};
@@ -30,6 +31,28 @@ const scheduleCache: Record<string, ScheduleData> = {};
 const groupId = import.meta.env.VITE_GROUP_ID || "";
 
 const TEACHER_RE = /([А-ЯІЄЇҐ][а-яієїґ'’-]+ [А-ЯІЄЇҐ]\.\s?[А-ЯІЄЇҐ]\.)/g;
+
+const LEGEND_GRID = "grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
+const LEGEND_CARD = "border-none py-0 ring-1 ring-zinc-200/60 dark:bg-zinc-900/50 dark:ring-zinc-800";
+const LEGEND_CONTENT = "flex flex-col gap-2.5 p-4";
+const LEGEND_BADGE = "border-none px-2.5 py-0.5 text-sm font-bold";
+const LEGEND_TEXT = "text-[13px] leading-relaxed font-medium";
+
+const LEGEND_SAMPLES: LegendItem[] = [
+  {
+    shortName: "АК",
+    fullName: "Архітектура комп'ютерів : Лк (32) - КІУКІу-25-1;КІУКІу-25-2, Прізвище І. П.:",
+  },
+  {
+    shortName: "КМ",
+    fullName: "Комп'ютерні мережі : Лк (24) - КІУКІ-24-1,2,3,4;КІУКІу-25-1;КІУКІу-25-2, Прізвище І. П.:",
+  },
+  {
+    shortName: "ПрPyt",
+    fullName: "Програмування на Python : Лк (28) - КІУКІ-24-3;КІУКІу-25-2, Прізвище І. П.:",
+  },
+];
+const LEGEND_SKELETON = Array.from({ length: 6 }, (_, i) => LEGEND_SAMPLES[i % LEGEND_SAMPLES.length]);
 
 const formatLegendText = (text: string) => {
   if (!text) return null;
@@ -150,6 +173,11 @@ export default function Home() {
 
   const lessonsOn = useCallback((date: Date) => lessonsByDate[toKey(date)] ?? [], [lessonsByDate]);
 
+  const skeletonCards = useMemo(() => {
+    const busiest = Math.max(0, ...Object.values(lessonsByDate).map((day) => day.length));
+    return busiest > 0 ? busiest : undefined;
+  }, [lessonsByDate]);
+
   // Expands the cards' abbreviations ("*АдРВ") into real course titles.
   const subjects = useMemo(() => buildSubjectIndex(legend), [legend]);
 
@@ -222,10 +250,11 @@ export default function Home() {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-[1800px] flex-1 pt-4 pb-[max(3rem,env(safe-area-inset-bottom))]">
-        {loading ? (
-          <ScheduleSkeleton desktop={isDesktop} />
-        ) : dates.length === 0 ? (
+      <main
+        aria-busy={loading}
+        className="mx-auto w-full max-w-[1800px] flex-1 pt-4 pb-[max(3rem,env(safe-area-inset-bottom))]"
+      >
+        {!loading && dates.length === 0 ? (
           <EmptyPeriod onPick={() => openPeriodSheet(false)} />
         ) : isDesktop ? (
           <div
@@ -241,6 +270,8 @@ export default function Home() {
                   nowMinutes={nowFor(date)}
                   variant="column"
                   subjects={subjects}
+                  loading={loading}
+                  skeletonCards={skeletonCards}
                 />
               </div>
             ))}
@@ -258,6 +289,8 @@ export default function Home() {
                   nowMinutes={nowFor(date)}
                   variant="page"
                   subjects={subjects}
+                  loading={loading}
+                  skeletonCards={skeletonCards}
                 />
               )}
             />
@@ -275,18 +308,9 @@ export default function Home() {
           </h2>
 
           {loading ? (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Card
-                  key={i}
-                  className="border-none py-0 ring-1 ring-zinc-200/60 dark:bg-zinc-900/50 dark:ring-zinc-800"
-                >
-                  <CardContent className="flex flex-col gap-2 p-4">
-                    <Skeleton className="h-6 w-20 rounded-md" />
-                    <Skeleton className="mt-2 h-4 w-full" />
-                    <Skeleton className="h-4 w-4/5" />
-                  </CardContent>
-                </Card>
+            <div className={cn(LEGEND_GRID, "pointer-events-none")} aria-hidden>
+              {(legend.length > 0 ? legend : LEGEND_SKELETON).map((item, i) => (
+                <LegendCardSkeleton key={i} item={item} />
               ))}
             </div>
           ) : legend.length === 0 ? (
@@ -294,22 +318,25 @@ export default function Home() {
               Немає інформації про предмети
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            <div className={LEGEND_GRID}>
               {legend.map((item, i) => (
                 <Card
                   key={i}
-                  className="border-none py-0 ring-1 ring-zinc-200/60 transition-all duration-300 hover:ring-zinc-300 dark:bg-zinc-900/50 dark:ring-zinc-800 dark:hover:ring-zinc-700"
+                  className={cn(
+                    LEGEND_CARD,
+                    "transition-all duration-300 hover:ring-zinc-300 dark:hover:ring-zinc-700",
+                  )}
                 >
-                  <CardContent className="flex flex-col gap-2.5 p-4">
+                  <CardContent className={LEGEND_CONTENT}>
                     <div className="inline-flex w-max">
                       <Badge
                         variant="secondary"
-                        className="border-none bg-zinc-100 px-2.5 py-0.5 text-sm font-bold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200"
+                        className={cn(LEGEND_BADGE, "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200")}
                       >
                         {item.shortName}
                       </Badge>
                     </div>
-                    <p className="text-[13px] leading-relaxed font-medium text-zinc-600 dark:text-zinc-400">
+                    <p className={cn(LEGEND_TEXT, "text-zinc-600 dark:text-zinc-400")}>
                       {formatLegendText(item.fullName)}
                     </p>
                   </CardContent>
@@ -345,32 +372,19 @@ function EmptyPeriod({ onPick }: { onPick: () => void }) {
   );
 }
 
-function ScheduleSkeleton({ desktop }: { desktop: boolean }) {
+function LegendCardSkeleton({ item }: { item: LegendItem }) {
   return (
-    <div className={desktop ? "flex gap-6 overflow-hidden px-6" : "px-4"}>
-      {Array.from({ length: desktop ? 5 : 1 }).map((_, i) => (
-        <div key={i} className={desktop ? "w-[280px] shrink-0 lg:w-[240px] xl:w-[260px]" : "w-full"}>
-          <div className="mb-5 flex flex-col gap-2">
-            <Skeleton className={desktop ? "h-8 w-16" : "h-5 w-40"} />
-            {desktop && <Skeleton className="h-4 w-24" />}
-          </div>
-          <div className="flex flex-col gap-3">
-            {Array.from({ length: 4 }).map((_, j) => (
-              <div
-                key={j}
-                className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 ring-1 ring-zinc-200/60 dark:bg-zinc-900/50 dark:ring-zinc-800"
-              >
-                <div className="flex items-center justify-between">
-                  <Skeleton className="h-5 w-12" />
-                  <Skeleton className="h-5 w-10 rounded-md" />
-                </div>
-                <Skeleton className="h-4 w-4/5" />
-                <Skeleton className="h-6 w-20 rounded-md" />
-              </div>
-            ))}
-          </div>
+    <Card className={LEGEND_CARD}>
+      <CardContent className={LEGEND_CONTENT}>
+        <div className="inline-flex w-max">
+          <Badge variant="secondary" className={cn(LEGEND_BADGE, skeletonFill)}>
+            {item.shortName}
+          </Badge>
         </div>
-      ))}
-    </div>
+        <p className={LEGEND_TEXT}>
+          <SkeletonText>{item.fullName}</SkeletonText>
+        </p>
+      </CardContent>
+    </Card>
   );
 }

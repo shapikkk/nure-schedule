@@ -4,7 +4,7 @@ A modern, fast, and high-performance schedule interface for students and faculty
 
 ## ✨ Key Features
 
-- **🚀 Zero-Delay Rendering**: Experience instantaneous schedule access when switching periods. We use a module-level global cache and `localStorage` to bypass loading states for previously fetched data.
+- **🚀 Zero-Delay Rendering**: Periods you have already opened render instantly. Fetched schedules are kept in an in-memory cache and refreshed in the background (stale-while-revalidate). The cache lives only for the current page session and is cleared on reload; `localStorage` stores just the selected theme and the group name.
 - **🎨 Premium UI Design**: Built with a "Typography-First" aesthetic using `shadcn/ui` components, featuring extra-bold headers, clean separators, and full theme support (Dark/Light).
 - **⌛ High-Fidelity Skeletons**: Realistic loading states that mimic the actual schedule grid cards, ensuring a smooth and perceived fast loading experience.
 - **📱 Robust Layout**: Multi-column flex grid with dedicated horizontal scrolling and safe padding to prevent shadow clipping on high-dpi displays.
