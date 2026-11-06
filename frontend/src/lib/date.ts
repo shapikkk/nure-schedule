@@ -84,3 +84,27 @@ export const formatRange = (start: Date, end: Date) => {
 
 /** Ukrainian weekday initials, Monday first — for calendar grid headers. */
 export const WEEKDAY_INITIALS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+
+export const toMinutes = (hhmm: string) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+export const formatDuration = (minutes: number) => {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} хв`;
+  return rest === 0 ? `${hours} год` : `${hours} год ${rest} хв`;
+};
+
+export const pluralize = (count: number, one: string, few: string, many: string) => {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+};
+
+const dateTime = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+export const formatDateTime = (timestamp: number) => dateTime.format(new Date(timestamp));

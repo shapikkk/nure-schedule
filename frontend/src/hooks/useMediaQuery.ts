@@ -13,5 +13,4 @@ export function useMediaQuery(query: string) {
   );
 }
 
-/** Matches Tailwind's `md:` breakpoint — the desktop board starts here. */
-export const useIsDesktop = () => useMediaQuery("(min-width: 768px)");
+export const useIsDesktop = () => useMediaQuery("(min-width: 1024px)");

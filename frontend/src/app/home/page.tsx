@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, RefreshCw } from "lucide-react";
-import { getSchedule, type Lesson, type LegendItem, type ScheduleData } from "../api/schedule";
-import { apiUrl } from "@/constants/api";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { AlertCircle, CalendarSearch, CloudOff, ExternalLink, RefreshCw } from "lucide-react";
+import {
+  getGroups,
+  getSchedule,
+  getTeachers,
+  type Lesson,
+  type LegendItem,
+  type ScheduleData,
+  type Target,
+  type TeacherEntry,
+  type TeacherRef,
+} from "../api/schedule";
 import { Button } from "@/components/ui/button";
-import { SkeletonText, skeletonFill } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { DayColumn } from "@/components/schedule/DayColumn";
 import { DayPager } from "@/components/schedule/DayPager";
+import { LegendSection } from "@/components/schedule/LegendSection";
+import type { LessonContext } from "@/components/schedule/LessonCard";
 import { PeriodSheet } from "@/components/schedule/PeriodSheet";
 import { ScheduleHeader } from "@/components/schedule/ScheduleHeader";
+import { TargetSheet } from "@/components/schedule/TargetSheet";
+import { TypeFilter } from "@/components/schedule/TypeFilter";
 import { WeekStrip } from "@/components/schedule/WeekStrip";
-import { buildSubjectIndex } from "@/components/schedule/legend";
+import { typeRank } from "@/components/schedule/lessonType";
 import {
   matchPreset,
   presetView,
@@ -22,131 +34,116 @@ import {
 } from "@/components/schedule/view";
 import { useIsDesktop } from "@/hooks/useMediaQuery";
 import { useTheme } from "@/hooks/useTheme";
-import { formatDate, isSameDay, parseUADate, startOfDay, toKey } from "@/lib/date";
-import { cn } from "@/lib/utils";
+import { formatDate, formatDateTime, isSameDay, parseUADate, startOfDay, toKey } from "@/lib/date";
+import {
+  pushRecent,
+  readMyGroup,
+  readRecents,
+  sameTarget,
+  targetFromParams,
+  targetSearch,
+  teacherProfileUrl,
+  writeMyGroup,
+  type NamedTarget,
+} from "@/lib/target";
 
-/** Survives remounts (StrictMode, route changes) — not a persistence layer. */
 const scheduleCache: Record<string, ScheduleData> = {};
 
-const groupId = import.meta.env.VITE_GROUP_ID || "";
+const COLUMN_MIN = 200;
+const COLUMN_GAP = 16;
+const BOARD_PADDING = 48;
+const MAX_ROW_DAYS = 7;
+const NARROW_COLUMN_MAX = 440;
 
-const TEACHER_RE = /([А-ЯІЄЇҐ][а-яієїґ'’-]+ [А-ЯІЄЇҐ]\.\s?[А-ЯІЄЇҐ]\.)/g;
-
-const LEGEND_GRID = "grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";
-const LEGEND_CARD = "border-none py-0 ring-1 ring-zinc-200/60 dark:bg-zinc-900/50 dark:ring-zinc-800";
-const LEGEND_CONTENT = "flex flex-col gap-2.5 p-4";
-const LEGEND_BADGE = "border-none px-2.5 py-0.5 text-sm font-bold";
-const LEGEND_TEXT = "text-[13px] leading-relaxed font-medium";
-
-const LEGEND_SAMPLES: LegendItem[] = [
-  {
-    shortName: "АК",
-    fullName: "Архітектура комп'ютерів : Лк (32) - КІУКІу-25-1;КІУКІу-25-2, Прізвище І. П.:",
-  },
-  {
-    shortName: "КМ",
-    fullName: "Комп'ютерні мережі : Лк (24) - КІУКІ-24-1,2,3,4;КІУКІу-25-1;КІУКІу-25-2, Прізвище І. П.:",
-  },
-  {
-    shortName: "ПрPyt",
-    fullName: "Програмування на Python : Лк (28) - КІУКІ-24-3;КІУКІу-25-2, Прізвище І. П.:",
-  },
-];
-const LEGEND_SKELETON = Array.from({ length: 6 }, (_, i) => LEGEND_SAMPLES[i % LEGEND_SAMPLES.length]);
-
-const formatLegendText = (text: string) => {
-  if (!text) return null;
-  return text.split(TEACHER_RE).map((part, index) =>
-    index % 2 === 1 ? (
-      <a
-        key={index}
-        href={`https://nure.ua/?s=${encodeURIComponent(part.trim())}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-blue-600 underline decoration-blue-500/30 underline-offset-4 transition-colors hover:decoration-blue-500 dark:text-blue-400"
-      >
-        {part}
-      </a>
-    ) : (
-      <span key={index}>{part}</span>
-    ),
-  );
+const minutesNow = () => {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
 };
 
 export default function Home() {
   const { theme, toggleTheme } = useTheme();
   const isDesktop = useIsDesktop();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const shellRef = useRef<HTMLDivElement>(null);
+
+  const [myGroup, setMyGroup] = useState<NamedTarget>(readMyGroup);
+  const [recents, setRecents] = useState<NamedTarget[]>(readRecents);
+  const [names, setNames] = useState<Record<string, string>>({});
+
+  const paramTarget = targetFromParams(params);
+  const targetKind = paramTarget?.kind ?? "group";
+  const targetId = paramTarget?.id ?? myGroup.id;
+  const target = useMemo<Target>(() => ({ kind: targetKind, id: targetId }), [targetKind, targetId]);
+  const targetKey = `${target.kind}_${target.id}`;
+  const isMyGroup = sameTarget(target, myGroup);
 
   const [view, setView] = useState<View>(() => presetView("current_week"));
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [legend, setLegend] = useState<LegendItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [staleSince, setStaleSince] = useState<number | null>(null);
+  const [typeFilter, setTypeFilter] = useState<string | null>(null);
 
   const [activeDay, setActiveDay] = useState(0);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [sheetOnCalendar, setSheetOnCalendar] = useState(false);
+  const [periodOpen, setPeriodOpen] = useState(false);
+  const [periodOnCalendar, setPeriodOnCalendar] = useState(false);
+  const [targetOpen, setTargetOpen] = useState(false);
 
-  const [groupName, setGroupName] = useState(() => localStorage.getItem("groupNameStr") || "");
-
-  // Minutes since midnight, for the "зараз" state on today's cards.
-  const [nowMinutes, setNowMinutes] = useState(() => {
-    const now = new Date();
-    return now.getHours() * 60 + now.getMinutes();
-  });
-
+  const [nowMinutes, setNowMinutes] = useState(minutesNow);
   useEffect(() => {
-    const id = setInterval(() => {
-      const now = new Date();
-      setNowMinutes(now.getHours() * 60 + now.getMinutes());
-    }, 30_000);
+    const id = setInterval(() => setNowMinutes(minutesNow()), 30_000);
     return () => clearInterval(id);
   }, []);
 
+  const targetName =
+    names[targetKey] ??
+    recents.find((item) => sameTarget(item, target))?.name ??
+    (isMyGroup ? myGroup.name : "");
+
   useEffect(() => {
-    if (!groupId) return;
-    fetch(`${apiUrl}/group/${groupId}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.ok && data.name) {
-          setGroupName(data.name);
-          localStorage.setItem("groupNameStr", data.name);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    document.title = targetName ? `${targetName} · Розклад НУРЕ` : "Розклад НУРЕ";
+  }, [targetName]);
 
   const bounds = useMemo(() => viewBounds(view), [view]);
   const firstDate = formatDate(bounds.start);
   const lastDate = formatDate(bounds.end);
 
-  // Bumping this re-runs the fetch effect without changing the view.
   const [reloadToken, setReloadToken] = useState(0);
   const requestId = useRef(0);
 
   useEffect(() => {
-    if (!groupId || !groupName) return;
-
-    const cacheKey = `${groupId}_${firstDate}_${lastDate}_${groupName}`;
+    const cacheKey = `${targetKey}_${firstDate}_${lastDate}`;
     const cached = scheduleCache[cacheKey];
     const id = ++requestId.current;
 
     if (cached) {
-      // Stale-while-revalidate: paint instantly, refresh underneath.
       setLessons(cached.lessons);
       setLegend(cached.legend);
+      setStaleSince(cached.stale ? cached.updatedAt : null);
       setLoading(false);
     } else {
       setLoading(true);
     }
     setError(null);
 
-    getSchedule(groupId, firstDate, lastDate, groupName)
+    getSchedule(target, firstDate, lastDate)
       .then((data) => {
         scheduleCache[cacheKey] = data;
-        if (id !== requestId.current) return; // A newer period won the race.
+        if (data.name) {
+          setNames((prev) => (prev[targetKey] === data.name ? prev : { ...prev, [targetKey]: data.name }));
+          setRecents(pushRecent({ ...target, name: data.name }));
+          if (target.kind === "group" && target.id === readMyGroup().id && readMyGroup().name !== data.name) {
+            const updated = { ...target, name: data.name };
+            writeMyGroup(updated);
+            setMyGroup(updated);
+          }
+        }
+        if (id !== requestId.current) return;
         setLessons(data.lessons);
         setLegend(data.legend);
+        setStaleSince(data.stale ? data.updatedAt : null);
         setError(null);
       })
       .catch((e: unknown) => {
@@ -154,65 +151,140 @@ export default function Home() {
         if (!cached) {
           setLessons([]);
           setLegend([]);
+          setStaleSince(null);
         }
         setError(e instanceof Error ? e.message : "Не вдалося завантажити розклад");
       })
       .finally(() => {
         if (id === requestId.current) setLoading(false);
       });
-  }, [firstDate, lastDate, groupName, reloadToken]);
+  }, [target, targetKey, firstDate, lastDate, reloadToken]);
+
+  useEffect(() => {
+    setTypeFilter(null);
+    if (shellRef.current) shellRef.current.scrollTo({ top: 0 });
+    else window.scrollTo({ top: 0 });
+  }, [targetKey]);
+
+  const [groupIndex, setGroupIndex] = useState<Map<string, number> | null>(null);
+  const [teacherInfo, setTeacherInfo] = useState<Map<number, TeacherEntry> | null>(null);
+
+  useEffect(() => {
+    if (target.kind !== "teacher") return;
+    getGroups()
+      .then((groups) => setGroupIndex(new Map(groups.map((g) => [g.name, g.id]))))
+      .catch(() => {});
+    getTeachers()
+      .then((teachers) => setTeacherInfo(new Map(teachers.map((t) => [t.id, t]))))
+      .catch(() => {});
+  }, [target.kind]);
+
+  const goTo = useCallback(
+    (next: Target, name?: string) => {
+      if (name) setNames((prev) => ({ ...prev, [`${next.kind}_${next.id}`]: name }));
+      const search = targetSearch(next, myGroup);
+      navigate({ search }, { replace: search === `?${params.toString()}` || (!search && !params.toString()) });
+    },
+    [myGroup, navigate, params],
+  );
+
+  const pickGroup = (group: NamedTarget) => {
+    writeMyGroup(group);
+    setMyGroup(group);
+    setRecents(pushRecent(group));
+    navigate({ search: "" }, { replace: !params.toString() });
+  };
+
+  const types = useMemo(
+    () => [...new Set(lessons.map((l) => l.type).filter(Boolean))].sort((a, b) => typeRank(a) - typeRank(b)),
+    [lessons],
+  );
+  const typeCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const lesson of lessons) counts[lesson.type] = (counts[lesson.type] ?? 0) + 1;
+    return counts;
+  }, [lessons]);
+  const activeType = target.kind === "teacher" && typeFilter && types.includes(typeFilter) ? typeFilter : null;
+
+  const visibleLessons = useMemo(
+    () => (activeType ? lessons.filter((l) => l.type === activeType) : lessons),
+    [lessons, activeType],
+  );
 
   const lessonsByDate = useMemo(() => {
     const groups: Record<string, Lesson[]> = {};
-    for (const lesson of lessons) {
+    for (const lesson of visibleLessons) {
       const key = toKey(parseUADate(lesson.date));
       (groups[key] ??= []).push(lesson);
     }
     return groups;
-  }, [lessons]);
+  }, [visibleLessons]);
 
   const lessonsOn = useCallback((date: Date) => lessonsByDate[toKey(date)] ?? [], [lessonsByDate]);
 
   const skeletonCards = useMemo(() => {
     const busiest = Math.max(0, ...Object.values(lessonsByDate).map((day) => day.length));
-    return busiest > 0 ? busiest : undefined;
+    return busiest > 0 ? Math.min(busiest, 6) : undefined;
   }, [lessonsByDate]);
 
-  // Expands the cards' abbreviations ("*АдРВ") into real course titles.
-  const subjects = useMemo(() => buildSubjectIndex(legend), [legend]);
+  const shownLegend = useMemo(() => {
+    if (loading) return legend;
+    const present = new Set(lessons.map((l) => l.subject));
+    return legend.filter((item) => present.has(item.shortName));
+  }, [legend, lessons, loading]);
+
+  const titles = useMemo(() => {
+    const index: Record<string, string> = {};
+    for (const item of legend) if (item.title && item.title !== item.shortName) index[item.shortName] = item.title;
+    return index;
+  }, [legend]);
+
+  const openTeacher = useCallback((teacher: TeacherRef) => goTo({ kind: "teacher", id: teacher.id }, teacher.name), [goTo]);
+
+  const context = useMemo<LessonContext>(
+    () => ({
+      kind: target.kind,
+      titles,
+      onTeacher: openTeacher,
+      groupId: (name) => groupIndex?.get(name),
+      onGroup: (id) => goTo({ kind: "group", id }),
+    }),
+    [target.kind, titles, openTeacher, groupIndex, goTo],
+  );
 
   const dates = useMemo(() => viewDates(view, (d) => lessonsOn(d).length > 0), [view, lessonsOn]);
 
-  // Land on today when the period contains it, otherwise on its first day.
   useEffect(() => {
     const today = startOfDay(new Date());
     const todayIndex = dates.findIndex((d) => isSameDay(d, today));
     setActiveDay(todayIndex >= 0 ? todayIndex : 0);
-    // Only re-home when the period itself changes, not on every data refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstDate, lastDate, dates.length]);
 
-  const showsToday = useMemo(
-    () => dates.some((d) => isSameDay(d, startOfDay(new Date()))),
-    [dates],
-  );
+  const showsToday = useMemo(() => dates.some((d) => isSameDay(d, startOfDay(new Date()))), [dates]);
 
   const activeIndex = Math.min(activeDay, Math.max(0, dates.length - 1));
   const nowFor = (date: Date) => (isSameDay(date, startOfDay(new Date())) ? nowMinutes : null);
 
   const openPeriodSheet = (onCalendar: boolean) => {
-    setSheetOnCalendar(onCalendar);
-    setSheetOpen(true);
+    setPeriodOnCalendar(onCalendar);
+    setPeriodOpen(true);
   };
 
-  return (
-    <div className="flex min-h-[100dvh] flex-col bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-50">
-      {/* Header and day strip share one sticky shell: on a phone they are the
-          only navigation, so they must never scroll out of reach. */}
+  const teacher = target.kind === "teacher" ? teacherInfo?.get(target.id) : undefined;
+  const wrapBoard = dates.length > MAX_ROW_DAYS;
+
+  const content = (
+    <div className="flex min-h-[100dvh] flex-col text-zinc-900 dark:text-zinc-50">
       <header className="sticky top-0 z-40 border-b border-zinc-200/70 bg-zinc-50/85 backdrop-blur-xl dark:border-zinc-800/70 dark:bg-zinc-950/85">
-        <div className="mx-auto w-full max-w-[1800px]">
+        <div className="mx-auto w-full max-w-2xl lg:max-w-[1800px]">
           <ScheduleHeader
-            groupName={groupName}
+            targetKind={target.kind}
+            targetName={targetName}
+            isMyGroup={isMyGroup}
+            myGroupName={myGroup.name}
+            onOpenTarget={() => setTargetOpen(true)}
+            onGoHome={() => goTo(myGroup)}
             view={view}
             onStep={(direction) => setView((v) => stepView(v, direction))}
             onOpenPeriod={() => openPeriodSheet(matchPreset(view) === "custom")}
@@ -222,7 +294,7 @@ export default function Home() {
             onToggleTheme={toggleTheme}
           />
 
-          {!isDesktop && dates.length > 0 && (
+          {!isDesktop && dates.length > 1 && (
             <WeekStrip
               dates={dates}
               activeIndex={activeIndex}
@@ -233,51 +305,134 @@ export default function Home() {
         </div>
       </header>
 
-      {error && (
-        <div className="mx-auto w-full max-w-[1800px] px-4 pt-3">
-          <div className="flex items-center gap-3 rounded-2xl bg-red-50 px-4 py-3 text-red-800 ring-1 ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/25">
-            <AlertCircle className="size-5 shrink-0" />
-            <span className="min-w-0 flex-1 text-[13px] font-medium">{error}</span>
-            <button
-              type="button"
-              onClick={() => setReloadToken((t) => t + 1)}
-              className="flex shrink-0 items-center gap-1.5 rounded-full bg-red-100 px-3 py-1.5 text-[13px] font-semibold transition-colors hover:bg-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25"
-            >
-              <RefreshCw className="size-3.5" />
-              Ще раз
-            </button>
-          </div>
-        </div>
-      )}
-
       <main
         aria-busy={loading}
-        className="mx-auto w-full max-w-[1800px] flex-1 pt-4 pb-[max(3rem,env(safe-area-inset-bottom))]"
+        className="mx-auto w-full max-w-2xl flex-1 pt-4 lg:max-w-[1800px] pb-[max(3rem,env(safe-area-inset-bottom))] lg:pt-5"
       >
+        {error && (
+          <div className="mb-4 px-4 lg:px-6">
+            <div
+              role="alert"
+              className="flex items-center gap-3 rounded-2xl bg-red-50 px-4 py-3 text-red-800 ring-1 ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/25"
+            >
+              <AlertCircle className="size-5 shrink-0" />
+              <span className="min-w-0 flex-1 text-[13px] font-medium">{error}</span>
+              <button
+                type="button"
+                onClick={() => setReloadToken((t) => t + 1)}
+                className="flex shrink-0 items-center gap-1.5 rounded-full bg-red-100 px-3 py-1.5 text-[13px] font-semibold transition-colors hover:bg-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25"
+              >
+                <RefreshCw className="size-3.5" />
+                Ще раз
+              </button>
+            </div>
+          </div>
+        )}
+
+        {staleSince !== null && !error && (
+          <div className="mb-4 px-4 lg:px-6">
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-amber-900 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/25"
+            >
+              <CloudOff className="mt-px size-5 shrink-0" />
+              <span className="min-w-0 flex-1 text-[13px] leading-5 font-medium">
+                CIST зараз не відповідає. Показано збережений розклад станом на {formatDateTime(staleSince)}, тож
+                останніх змін тут може не бути.
+              </span>
+              <button
+                type="button"
+                onClick={() => setReloadToken((t) => t + 1)}
+                className="flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-[13px] font-semibold transition-colors hover:bg-amber-200 dark:bg-amber-500/15 dark:hover:bg-amber-500/25"
+              >
+                <RefreshCw className="size-3.5" />
+                Оновити
+              </button>
+            </div>
+          </div>
+        )}
+
+        {target.kind === "teacher" && (
+          <div className="mb-4 flex flex-col gap-3 px-4 lg:mb-6 lg:flex-row lg:items-center lg:justify-between lg:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
+                  {teacher?.fullName ?? targetName}
+                </div>
+                {teacher?.department && (
+                  <div className="truncate text-[13px] text-zinc-500 dark:text-zinc-400">{teacher.department}</div>
+                )}
+              </div>
+              {targetName && (
+                <a
+                  href={teacherProfileUrl(targetName)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-semibold text-zinc-700 ring-1 ring-zinc-200 transition-colors outline-none hover:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-blue-500/50 dark:bg-zinc-900 dark:text-zinc-200 dark:ring-zinc-800 dark:hover:bg-zinc-800"
+                >
+                  Профіль на nure.ua
+                  <ExternalLink className="size-3.5 opacity-60" />
+                </a>
+              )}
+            </div>
+            <TypeFilter
+              types={types}
+              counts={typeCounts}
+              total={lessons.length}
+              value={activeType}
+              onChange={setTypeFilter}
+            />
+          </div>
+        )}
+
         {!loading && dates.length === 0 ? (
           <EmptyPeriod onPick={() => openPeriodSheet(false)} />
         ) : isDesktop ? (
-          <div
-            className={`flex gap-6 px-6 pb-4 ${
-              view.mode === "range" ? "flex-wrap" : "no-scrollbar overflow-x-auto"
-            }`}
-          >
-            {dates.map((date) => (
-              <div key={date.getTime()} className="w-[280px] shrink-0 lg:w-[240px] xl:w-[260px] 2xl:w-[300px]">
+          wrapBoard ? (
+            <div
+              className="grid gap-x-4 gap-y-8 px-6"
+              style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${COLUMN_MIN + 40}px, 1fr))` }}
+            >
+              {dates.map((date) => (
                 <DayColumn
+                  key={date.getTime()}
                   date={date}
                   lessons={lessonsOn(date)}
                   nowMinutes={nowFor(date)}
                   variant="column"
-                  subjects={subjects}
+                  context={context}
                   loading={loading}
                   skeletonCards={skeletonCards}
                 />
+              ))}
+            </div>
+          ) : (
+            <ScrollArea scrollbars="horizontal" type="auto" viewportClassName="[&>div]:!block">
+              <div
+                className="grid items-start gap-4 px-6 pt-1 pb-4"
+                style={{
+                  gridTemplateColumns: `repeat(${dates.length}, minmax(${COLUMN_MIN}px, 1fr))`,
+                  minWidth: dates.length * COLUMN_MIN + (dates.length - 1) * COLUMN_GAP + BOARD_PADDING,
+                  maxWidth: dates.length < 4 ? dates.length * NARROW_COLUMN_MAX + BOARD_PADDING : undefined,
+                }}
+              >
+                {dates.map((date) => (
+                  <DayColumn
+                    key={date.getTime()}
+                    date={date}
+                    lessons={lessonsOn(date)}
+                    nowMinutes={nowFor(date)}
+                    variant="column"
+                    context={context}
+                    loading={loading}
+                    skeletonCards={skeletonCards}
+                  />
+                ))}
               </div>
-            ))}
-          </div>
+            </ScrollArea>
+          )
         ) : (
-          <>
+          <div>
             <DayPager
               dates={dates}
               activeIndex={activeIndex}
@@ -288,103 +443,60 @@ export default function Home() {
                   lessons={lessonsOn(date)}
                   nowMinutes={nowFor(date)}
                   variant="page"
-                  subjects={subjects}
+                  context={context}
                   loading={loading}
                   skeletonCards={skeletonCards}
                 />
               )}
             />
-            {dates.length > 1 && (
-              <p className="mt-4 text-center text-[12px] font-medium text-zinc-400 dark:text-zinc-600">
-                Гортайте вліво або вправо, щоб змінити день
-              </p>
-            )}
-          </>
+          </div>
         )}
 
-        <section className="mt-10 px-4 md:mt-14 md:px-6">
-          <h2 className="mb-4 text-xl font-black tracking-tight text-zinc-900 md:mb-6 md:text-3xl dark:text-zinc-100">
-            Предмети та викладачі
-          </h2>
-
-          {loading ? (
-            <div className={cn(LEGEND_GRID, "pointer-events-none")} aria-hidden>
-              {(legend.length > 0 ? legend : LEGEND_SKELETON).map((item, i) => (
-                <LegendCardSkeleton key={i} item={item} />
-              ))}
-            </div>
-          ) : legend.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-200 py-10 text-center text-[13px] font-medium text-zinc-400 dark:border-zinc-800 dark:text-zinc-600">
-              Немає інформації про предмети
-            </div>
-          ) : (
-            <div className={LEGEND_GRID}>
-              {legend.map((item, i) => (
-                <Card
-                  key={i}
-                  className={cn(
-                    LEGEND_CARD,
-                    "transition-all duration-300 hover:ring-zinc-300 dark:hover:ring-zinc-700",
-                  )}
-                >
-                  <CardContent className={LEGEND_CONTENT}>
-                    <div className="inline-flex w-max">
-                      <Badge
-                        variant="secondary"
-                        className={cn(LEGEND_BADGE, "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200")}
-                      >
-                        {item.shortName}
-                      </Badge>
-                    </div>
-                    <p className={cn(LEGEND_TEXT, "text-zinc-600 dark:text-zinc-400")}>
-                      {formatLegendText(item.fullName)}
-                    </p>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
+        <LegendSection kind={target.kind} legend={shownLegend} loading={loading} onTeacher={openTeacher} />
       </main>
+    </div>
+  );
+
+  return (
+    <>
+      {isDesktop ? (
+        <ScrollArea className="h-dvh" viewportRef={shellRef} viewportClassName="[&>div]:!block">
+          {content}
+        </ScrollArea>
+      ) : (
+        content
+      )}
 
       <PeriodSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
+        open={periodOpen}
+        onClose={() => setPeriodOpen(false)}
         view={view}
         onPickPreset={(id) => setView(presetView(id))}
         onPickRange={(start, end) => setView({ mode: "range", start, end })}
-        openOnCalendar={sheetOnCalendar}
+        openOnCalendar={periodOnCalendar}
       />
-    </div>
+
+      <TargetSheet
+        open={targetOpen}
+        onClose={() => setTargetOpen(false)}
+        current={{ ...target, name: targetName }}
+        myGroup={myGroup}
+        recents={recents}
+        onPickGroup={pickGroup}
+        onPickTeacher={(t) => goTo(t, t.name)}
+      />
+    </>
   );
 }
 
 function EmptyPeriod({ onPick }: { onPick: () => void }) {
   return (
     <div className="flex flex-col items-center gap-4 px-4 py-16 text-center">
-      <p className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">
-        У цьому періоді немає днів для показу
-      </p>
+      <CalendarSearch className="size-8 text-zinc-300 dark:text-zinc-600" />
+      <p className="text-[14px] font-medium text-zinc-500 dark:text-zinc-400">У цьому періоді немає днів для показу</p>
       <Button onClick={onPick} variant="outline" className="h-10 px-5">
         Обрати інший період
       </Button>
     </div>
-  );
-}
-
-function LegendCardSkeleton({ item }: { item: LegendItem }) {
-  return (
-    <Card className={LEGEND_CARD}>
-      <CardContent className={LEGEND_CONTENT}>
-        <div className="inline-flex w-max">
-          <Badge variant="secondary" className={cn(LEGEND_BADGE, skeletonFill)}>
-            {item.shortName}
-          </Badge>
-        </div>
-        <p className={LEGEND_TEXT}>
-          <SkeletonText>{item.fullName}</SkeletonText>
-        </p>
-      </CardContent>
-    </Card>
   );
 }

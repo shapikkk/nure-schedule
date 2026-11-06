@@ -1,71 +1,83 @@
-import { CalendarOff } from "lucide-react";
+import { Coffee } from "lucide-react";
 import type { Lesson } from "@/app/api/schedule";
 import { cn } from "@/lib/utils";
-import { formatDayMonth, formatWeekdayLong, formatWeekdayShort, isSameDay, startOfDay } from "@/lib/date";
-import { LessonCard, LessonCardSkeleton } from "./LessonCard";
-import type { SubjectInfo } from "./legend";
+import {
+  formatDayMonth,
+  formatDuration,
+  formatWeekdayLong,
+  formatWeekdayShort,
+  isSameDay,
+  pluralize,
+  startOfDay,
+  toMinutes,
+} from "@/lib/date";
+import { LessonCard, LessonCardSkeleton, type LessonContext } from "./LessonCard";
+
+const MIN_BREAK = 40;
 
 type Props = {
   date: Date;
   lessons: Lesson[];
   nowMinutes: number | null;
-  /** `page` fills a phone screen; `column` is one lane of the desktop board. */
   variant: "page" | "column";
-  /** Abbreviation -> full course, built once from the legend. */
-  subjects?: Record<string, SubjectInfo>;
+  context: LessonContext;
   loading?: boolean;
   skeletonCards?: number;
 };
 
-export function DayColumn({
-  date,
-  lessons,
-  nowMinutes,
-  variant,
-  subjects = {},
-  loading = false,
-  skeletonCards = 3,
-}: Props) {
+const lessonCount = (count: number) => `${count} ${pluralize(count, "пара", "пари", "пар")}`;
+
+export function DayColumn({ date, lessons, nowMinutes, variant, context, loading = false, skeletonCards = 3 }: Props) {
   const isToday = isSameDay(date, startOfDay(new Date()));
   const page = variant === "page";
 
   return (
-    <div className={cn("flex flex-col", page ? "gap-3" : "w-full gap-4")}>
+    <section className="flex flex-col gap-3" aria-label={`${formatWeekdayLong(date)}, ${formatDayMonth(date)}`}>
       {page ? (
-        <div className="flex items-baseline gap-2 px-0.5">
-          <h2 className="text-[15px] font-black tracking-tight text-zinc-900 uppercase dark:text-zinc-100">
+        <div className="flex items-center gap-2 px-0.5">
+          <h2 className="text-[15px] font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
             {formatWeekdayLong(date)}
           </h2>
-          <span className="text-[13px] font-semibold text-zinc-400 dark:text-zinc-500">
+          <span className="text-[13px] font-medium text-zinc-400 dark:text-zinc-500">
             {formatDayMonth(date)}
+            {!loading && lessons.length > 0 && ` · ${lessonCount(lessons.length)}`}
           </span>
-          {isToday && (
-            <span className="ml-auto rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-bold tracking-wide text-blue-600 uppercase dark:text-blue-400">
-              Сьогодні
-            </span>
-          )}
+          {isToday && <TodayPill className="ml-auto" />}
         </div>
       ) : (
-        <div className="mb-2 flex flex-col px-1">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 px-0.5">
+          <div
+            className={cn(
+              "flex size-11 shrink-0 flex-col items-center justify-center rounded-xl leading-none",
+              isToday
+                ? "bg-blue-500 text-white shadow-md shadow-blue-500/25"
+                : "bg-white text-zinc-900 ring-1 ring-zinc-200/80 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-zinc-800",
+            )}
+          >
+            <span className={cn("text-[10px] font-bold uppercase", isToday ? "text-white/80" : "text-zinc-400")}>
+              {formatWeekdayShort(date)}
+            </span>
+            <span className="mt-0.5 text-[17px] font-bold tabular-nums">{date.getDate()}</span>
+          </div>
+          <div className="min-w-0">
             <h2
               className={cn(
-                "text-3xl leading-none font-black tracking-tighter uppercase",
+                "truncate text-[15px] leading-tight font-bold tracking-tight",
                 isToday ? "text-blue-600 dark:text-blue-400" : "text-zinc-900 dark:text-zinc-100",
               )}
             >
-              {formatWeekdayShort(date)}
+              {formatWeekdayLong(date)}
             </h2>
-            <div className="h-px flex-1 bg-gradient-to-r from-zinc-200 to-transparent dark:from-zinc-800" />
+            <span className="block truncate text-[12px] font-medium text-zinc-400 dark:text-zinc-500">
+              {formatDayMonth(date)}
+              {!loading && lessons.length > 0 && ` · ${lessonCount(lessons.length)}`}
+            </span>
           </div>
-          <span className="mt-1.5 ml-0.5 text-[12px] font-bold tracking-widest text-zinc-500 uppercase dark:text-zinc-400">
-            {formatDayMonth(date)}
-          </span>
         </div>
       )}
 
       {loading ? (
-        <div className="pointer-events-none flex flex-col gap-3" aria-hidden>
+        <div className="pointer-events-none flex flex-col gap-2.5" aria-hidden>
           {Array.from({ length: skeletonCards }, (_, i) => (
             <LessonCardSkeleton key={i} index={i} />
           ))}
@@ -73,25 +85,48 @@ export function DayColumn({
       ) : lessons.length === 0 ? (
         <div
           className={cn(
-            "flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 text-zinc-400 dark:border-zinc-800 dark:text-zinc-600",
-            page ? "py-14" : "py-8",
+            "flex items-center justify-center gap-2 rounded-2xl border border-dashed border-zinc-200 text-[13px] font-medium text-zinc-400 dark:border-zinc-800 dark:text-zinc-500",
+            page ? "py-12" : "py-6",
           )}
         >
-          <CalendarOff className={cn(page ? "size-7" : "size-5", "opacity-60")} />
-          <span className="text-[13px] font-medium">Немає занять</span>
+          <Coffee className="size-4 opacity-70" />
+          Немає занять
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {lessons.map((lesson, i) => (
-            <LessonCard
-              key={`${lesson.time}-${i}`}
-              lesson={lesson}
-              nowMinutes={nowMinutes}
-              subject={subjects[lesson.subject]}
-            />
-          ))}
+        <div className="flex flex-col gap-2.5">
+          {lessons.map((lesson, i) => {
+            const previous = lessons[i - 1];
+            const gapStart = previous ? toMinutes(previous.end) : null;
+            const gapEnd = toMinutes(lesson.start);
+            const gap = gapStart !== null && gapEnd !== null ? gapEnd - gapStart : 0;
+            return (
+              <div key={`${lesson.start}-${lesson.subject}-${lesson.type}-${i}`} className="flex flex-col gap-2.5">
+                {gap >= MIN_BREAK && (
+                  <div className="flex items-center gap-2 px-1 text-[12px] font-medium text-zinc-400 dark:text-zinc-500">
+                    <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+                    Вікно {formatDuration(gap)}
+                    <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+                  </div>
+                )}
+                <LessonCard lesson={lesson} nowMinutes={nowMinutes} context={context} />
+              </div>
+            );
+          })}
         </div>
       )}
-    </div>
+    </section>
+  );
+}
+
+function TodayPill({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-bold tracking-wide text-blue-600 uppercase dark:text-blue-400",
+        className,
+      )}
+    >
+      Сьогодні
+    </span>
   );
 }

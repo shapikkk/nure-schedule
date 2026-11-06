@@ -81,6 +81,7 @@ export function DayPager({ dates, activeIndex, onActiveChange, renderDay }: Prop
             ref={(el) => {
               pageRefs.current[i] = el;
             }}
+            className="pb-3"
             // Inactive pages stay in the flow so the snap geometry and scroll
             // position hold, but `inert` keeps them out of the tab order and the
             // accessibility tree -- aria-hidden alone would leave focusable

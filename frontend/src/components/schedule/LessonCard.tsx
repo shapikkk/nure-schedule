@@ -1,100 +1,96 @@
-import { MapPin, User, Video } from "lucide-react";
-import type { Lesson } from "@/app/api/schedule";
+import { MapPin, User, Users, Video } from "lucide-react";
+import type { Lesson, TargetKind, TeacherRef } from "@/app/api/schedule";
 import { SkeletonText, skeletonFill } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { toMinutes } from "@/lib/date";
 import { typeStyle } from "./lessonType";
-import type { SubjectInfo } from "./legend";
 
-const CARD = "relative flex overflow-hidden rounded-2xl bg-white ring-1 shadow-sm dark:bg-zinc-900/60";
-const BODY = "min-w-0 flex-1 p-3.5";
-const TOP_ROW = "flex items-start justify-between gap-3";
+const CARD = "relative flex overflow-hidden rounded-2xl bg-white ring-1 shadow-xs dark:bg-zinc-900/70";
+const BODY = "min-w-0 flex-1 px-3.5 pt-3 pb-3.5";
+const TOP_ROW = "flex items-center justify-between gap-2";
+const TIME_ROW = "flex min-w-0 items-baseline gap-1.5 tabular-nums";
+const START = "text-[16px] leading-none font-bold tracking-tight";
+const END = "text-[13px] leading-none font-medium";
 const BADGES = "flex shrink-0 items-center gap-1.5";
-const START = "text-[17px] leading-none font-bold tracking-tight tabular-nums";
-const END = "mt-1 text-[12px] leading-none font-medium tabular-nums";
-const TYPE_BADGE = "rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase";
-const TITLE = "mt-2.5 text-[15px] leading-snug font-semibold text-balance";
-const ABBR = "mt-1 text-[12px] font-semibold tracking-wide";
+const TYPE_BADGE = "rounded-md px-1.5 py-0.5 text-[11px] leading-4 font-bold tracking-wide uppercase";
+const TITLE = "mt-2 text-[15px] leading-snug font-semibold text-pretty";
+const META = "mt-0.5 truncate text-[12px] leading-5 font-medium";
 const CHIPS = "mt-2.5 flex flex-wrap items-center gap-1.5";
-const CHIP = "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] font-medium";
-const CHIP_COLORS = "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300";
-const CHIP_ICON = "size-3.5 shrink-0";
+const CHIP = "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] leading-4 font-medium";
+const CHIP_STATIC = "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300";
+const CHIP_LINK =
+  "bg-zinc-100 text-zinc-700 transition-colors hover:bg-zinc-200 active:bg-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 dark:active:bg-zinc-600 focus-visible:ring-2 focus-visible:ring-blue-500/50 outline-none";
+const CHIP_ICON = "size-3.5 shrink-0 opacity-60";
 
 const SKELETON_LESSONS = [
-  { start: "07:45", end: "09:20", type: "Лк", title: "Архітектура комп'ютерів", abbr: "АК", room: "285", teacher: "Прізвище І. П." },
-  { start: "09:30", end: "11:05", type: "Пз", title: "Комп'ютерні мережі", abbr: "КМ", room: "161", teacher: "Прізвище І. П." },
-  { start: "11:15", end: "12:50", type: "Лб", title: "Мікроконтролери", abbr: "МК", room: "Дистанційно", teacher: "Прізвище І. П." },
+  { start: "07:45", end: "09:20", type: "Лк", title: "Архітектура комп'ютерів", meta: "АК · Лекція · 1 пара", room: "Дистанційно", who: "Прізвище І. П." },
+  { start: "09:30", end: "11:05", type: "Пз", title: "Комп'ютерні мережі", meta: "КМ · Практична · 2 пара", room: "285", who: "Прізвище І. П." },
+  { start: "11:15", end: "12:50", type: "Лб", title: "Мікроконтролери", meta: "МК · Лабораторна · 3 пара", room: "Дистанційно", who: "Прізвище І. П." },
 ];
-
-/** "08:00 - 09:20" → minutes since midnight, or null if unparseable. */
-const toMinutes = (hhmm: string) => {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-};
-
-const splitTime = (time: string) => {
-  const [rawStart, rawEnd] = time.split("-").map((s) => s.trim());
-  return { start: rawStart ?? time, end: rawEnd ?? "" };
-};
 
 type LessonState = "past" | "now" | "upcoming";
 
-/** `nowMinutes` is null on any day that isn't today — no progress to show. */
 function lessonState(lesson: Lesson, nowMinutes: number | null): LessonState {
   if (nowMinutes === null) return "upcoming";
-  const { start, end } = splitTime(lesson.time);
-  const from = toMinutes(start);
-  const to = toMinutes(end);
+  const from = toMinutes(lesson.start);
+  const to = toMinutes(lesson.end);
   if (from === null || to === null) return "upcoming";
   if (nowMinutes >= to) return "past";
   if (nowMinutes >= from) return "now";
   return "upcoming";
 }
 
+export type LessonContext = {
+  kind: TargetKind;
+  titles: Record<string, string>;
+  onTeacher: (teacher: TeacherRef) => void;
+  groupId: (name: string) => number | undefined;
+  onGroup: (id: number) => void;
+};
+
 type Props = {
   lesson: Lesson;
   nowMinutes: number | null;
-  /** Resolved from the legend; absent when the abbreviation can't be expanded. */
-  subject?: SubjectInfo;
+  context: LessonContext;
 };
 
-export function LessonCard({ lesson, nowMinutes, subject }: Props) {
+export function LessonCard({ lesson, nowMinutes, context }: Props) {
   const style = typeStyle(lesson.type);
-  const { start, end } = splitTime(lesson.time);
   const state = lessonState(lesson, nowMinutes);
-  const isOnline = (lesson.auditory || "").toLowerCase().includes("дист");
-  const hasRoom = lesson.auditory && lesson.auditory !== "—";
+  const title = context.titles[lesson.subject];
 
-  const from = toMinutes(start);
-  const to = toMinutes(end);
+  const from = toMinutes(lesson.start);
+  const to = toMinutes(lesson.end);
   const progress =
     state === "now" && from !== null && to !== null && to > from
       ? Math.min(1, Math.max(0, (nowMinutes! - from) / (to - from)))
       : 0;
 
+  const meta = [title ? lesson.subject : null, lesson.type ? style.label : null, lesson.pair ? `${lesson.pair} пара` : null]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <article
       className={cn(
         CARD,
-        "transition-all duration-300",
-        state === "now"
-          ? "ring-2 ring-blue-500/70 shadow-blue-500/10 shadow-lg"
-          : "ring-zinc-200/70 dark:ring-zinc-800",
-        // Past lessons recede rather than disappear — still readable, clearly done.
-        state === "past" && "opacity-55 saturate-50",
+        "transition-[opacity,box-shadow] duration-300",
+        state === "now" ? "shadow-lg ring-2 shadow-blue-500/10 ring-blue-500/70" : "ring-zinc-200/80 dark:ring-zinc-800",
+        state === "past" && "opacity-60",
       )}
     >
       <div className={cn("w-1 shrink-0", style.rail)} aria-hidden />
 
       <div className={BODY}>
         <div className={TOP_ROW}>
-          <div className="shrink-0">
-            <div className={cn(START, "text-zinc-900 dark:text-zinc-50")}>{start}</div>
-            {end && <div className={cn(END, "text-zinc-400 dark:text-zinc-500")}>до {end}</div>}
+          <div className={TIME_ROW}>
+            <span className={cn(START, "text-zinc-900 dark:text-zinc-50")}>{lesson.start}</span>
+            {lesson.end && <span className={cn(END, "text-zinc-400 dark:text-zinc-500")}>– {lesson.end}</span>}
           </div>
 
           <div className={BADGES}>
             {state === "now" && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white uppercase">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500 px-2 py-0.5 text-[11px] leading-4 font-bold tracking-wide text-white uppercase">
                 <span className="size-1.5 animate-pulse rounded-full bg-white" />
                 Зараз
               </span>
@@ -107,40 +103,64 @@ export function LessonCard({ lesson, nowMinutes, subject }: Props) {
           </div>
         </div>
 
-        <h3 className={cn(TITLE, "text-zinc-900 dark:text-zinc-100")}>{subject?.title ?? lesson.subject}</h3>
+        <h3 className={cn(TITLE, "text-zinc-900 dark:text-zinc-100")}>{title ?? lesson.subject}</h3>
+        {meta && <div className={cn(META, "text-zinc-500 dark:text-zinc-400")}>{meta}</div>}
 
-        {/* Keep the abbreviation visible once the title has replaced it -- it's
-            what the printed timetable and everyone's group chat actually use. */}
-        {subject && <div className={cn(ABBR, "text-zinc-400 dark:text-zinc-500")}>{lesson.subject}</div>}
+        <div className={CHIPS}>
+          <span className={cn(CHIP, CHIP_STATIC)}>
+            {lesson.online && lesson.rooms.length === 0 ? (
+              <Video className={CHIP_ICON} />
+            ) : (
+              <MapPin className={CHIP_ICON} />
+            )}
+            <span className="truncate">
+              {lesson.rooms.length > 0
+                ? `${lesson.rooms.join(", ")}${lesson.online ? " · онлайн" : ""}`
+                : lesson.online
+                  ? "Дистанційно"
+                  : "Аудиторію не вказано"}
+            </span>
+          </span>
 
-        {(hasRoom || subject?.teacher) && (
-          <div className={CHIPS}>
-            {hasRoom && (
-              <span className={cn(CHIP, CHIP_COLORS)}>
-                {isOnline ? (
-                  <Video className={cn(CHIP_ICON, "opacity-70")} />
+          {context.kind === "group"
+            ? lesson.teachers.map((teacher) => (
+                <button
+                  key={teacher.id}
+                  type="button"
+                  onClick={() => context.onTeacher(teacher)}
+                  title={`Розклад: ${teacher.name}`}
+                  className={cn(CHIP, CHIP_LINK)}
+                >
+                  <User className={CHIP_ICON} />
+                  <span className="truncate">{teacher.name}</span>
+                </button>
+              ))
+            : lesson.groups.map((name) => {
+                const id = context.groupId(name);
+                return id ? (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => context.onGroup(id)}
+                    title={`Розклад групи ${name}`}
+                    className={cn(CHIP, CHIP_LINK)}
+                  >
+                    <Users className={CHIP_ICON} />
+                    <span className="truncate">{name}</span>
+                  </button>
                 ) : (
-                  <MapPin className={cn(CHIP_ICON, "opacity-70")} />
-                )}
-                {isOnline ? "Дистанційно" : lesson.auditory}
-              </span>
-            )}
-            {subject?.teacher && (
-              <span className={cn(CHIP, CHIP_COLORS, "min-w-0")}>
-                <User className={cn(CHIP_ICON, "opacity-70")} />
-                <span className="truncate">{subject.teacher}</span>
-              </span>
-            )}
-          </div>
-        )}
+                  <span key={name} className={cn(CHIP, CHIP_STATIC)}>
+                    <Users className={CHIP_ICON} />
+                    <span className="truncate">{name}</span>
+                  </span>
+                );
+              })}
+        </div>
       </div>
 
       {state === "now" && (
         <div className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-500/15">
-          <div
-            className="h-full bg-blue-500 transition-[width] duration-1000"
-            style={{ width: `${progress * 100}%` }}
-          />
+          <div className="h-full bg-blue-500 transition-[width] duration-1000" style={{ width: `${progress * 100}%` }} />
         </div>
       )}
     </article>
@@ -151,20 +171,19 @@ export function LessonCardSkeleton({ index }: { index: number }) {
   const sample = SKELETON_LESSONS[index % SKELETON_LESSONS.length];
 
   return (
-    <div className={cn(CARD, "ring-zinc-200/70 dark:ring-zinc-800")}>
+    <div className={cn(CARD, "ring-zinc-200/80 dark:ring-zinc-800")}>
       <div className="w-1 shrink-0 bg-zinc-200 dark:bg-zinc-800" />
 
       <div className={BODY}>
         <div className={TOP_ROW}>
-          <div className="shrink-0">
-            <div className={START}>
+          <div className={TIME_ROW}>
+            <span className={START}>
               <SkeletonText>{sample.start}</SkeletonText>
-            </div>
-            <div className={END}>
-              <SkeletonText>до {sample.end}</SkeletonText>
-            </div>
+            </span>
+            <span className={END}>
+              <SkeletonText>– {sample.end}</SkeletonText>
+            </span>
           </div>
-
           <div className={BADGES}>
             <span className={cn(TYPE_BADGE, skeletonFill)}>{sample.type}</span>
           </div>
@@ -173,19 +192,18 @@ export function LessonCardSkeleton({ index }: { index: number }) {
         <div className={TITLE}>
           <SkeletonText>{sample.title}</SkeletonText>
         </div>
-
-        <div className={ABBR}>
-          <SkeletonText>{sample.abbr}</SkeletonText>
+        <div className={META}>
+          <SkeletonText>{sample.meta}</SkeletonText>
         </div>
 
         <div className={CHIPS}>
           <span className={cn(CHIP, skeletonFill)}>
-            <span className={CHIP_ICON} />
+            <span className="size-3.5 shrink-0" />
             {sample.room}
           </span>
-          <span className={cn(CHIP, skeletonFill, "min-w-0")}>
-            <span className={CHIP_ICON} />
-            <span className="truncate">{sample.teacher}</span>
+          <span className={cn(CHIP, skeletonFill)}>
+            <span className="size-3.5 shrink-0" />
+            <span className="truncate">{sample.who}</span>
           </span>
         </div>
       </div>

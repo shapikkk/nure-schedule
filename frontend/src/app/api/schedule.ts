@@ -1,55 +1,117 @@
 import { apiUrl } from "@/constants/api";
 
+export type TargetKind = "group" | "teacher";
+
+export type Target = {
+  kind: TargetKind;
+  id: number;
+};
+
+export type TeacherRef = {
+  id: number;
+  name: string;
+};
+
 export type Lesson = {
   date: string;
   time: string;
+  start: string;
+  end: string;
+  pair: number | null;
   subject: string;
-  teacher: string;
-  auditory: string;
-  type?: string;
+  type: string;
+  rooms: string[];
+  online: boolean;
+  groups: string[];
+  teachers: TeacherRef[];
+};
+
+export type LegendPart = {
+  type: string;
+  hours: number;
+  groups: string[];
+  teachers: TeacherRef[];
 };
 
 export type LegendItem = {
   shortName: string;
-  fullName: string;
+  title: string;
+  parts: LegendPart[];
 };
 
 export type ScheduleData = {
+  name: string;
   lessons: Lesson[];
   legend: LegendItem[];
+  stale: boolean;
+  updatedAt: number | null;
 };
 
-type ScheduleResponse = {
-  ok: boolean;
-  lessons: Lesson[];
-  legend?: LegendItem[];
-  error?: string;
+export type GroupEntry = {
+  id: number;
+  name: string;
+  faculty: string;
 };
 
-export async function getSchedule(
-    groupId: string,
-    firstDate: string,
-    lastDate: string,
-    groupName?: string
-): Promise<ScheduleData> {
-  const url = new URL(`${apiUrl}/schedule`);
-  url.searchParams.append("groupId", groupId);
-  url.searchParams.append("firstDate", firstDate);
-  url.searchParams.append("lastDate", lastDate);
-  if (groupName) url.searchParams.append("groupName", groupName);
+export type TeacherEntry = {
+  id: number;
+  name: string;
+  fullName: string;
+  department: string;
+};
 
-  const res = await fetch(url.toString());
+async function request<T>(path: string, params?: Record<string, string>): Promise<T> {
+  const url = new URL(`${apiUrl}${path}`);
+  for (const [key, value] of Object.entries(params ?? {})) url.searchParams.set(key, value);
 
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || `Server error: ${res.status}`);
+  let res: Response;
+  try {
+    res = await fetch(url.toString());
+  } catch {
+    throw new Error("Немає з'єднання з сервером");
   }
 
-  const data: ScheduleResponse = await res.json();
-
-  if (!data.ok) {
-    throw new Error(data.error || "Failed to fetch schedule");
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Помилка сервера (${res.status})`);
   }
+  return data as T;
+}
 
-  return { lessons: data.lessons, legend: data.legend || [] };
+export async function getSchedule(target: Target, firstDate: string, lastDate: string): Promise<ScheduleData> {
+  const data = await request<Partial<ScheduleData>>("/schedule", {
+    [target.kind === "teacher" ? "teacherId" : "groupId"]: String(target.id),
+    firstDate,
+    lastDate,
+  });
+  return {
+    name: data.name ?? "",
+    lessons: data.lessons ?? [],
+    legend: data.legend ?? [],
+    stale: data.stale ?? false,
+    updatedAt: data.updatedAt ?? null,
+  };
+}
+
+let groupsPromise: Promise<GroupEntry[]> | null = null;
+let teachersPromise: Promise<TeacherEntry[]> | null = null;
+
+export function getGroups(): Promise<GroupEntry[]> {
+  groupsPromise ??= request<{ groups: GroupEntry[] }>("/groups")
+    .then((data) => data.groups)
+    .catch((err) => {
+      groupsPromise = null;
+      throw err;
+    });
+  return groupsPromise;
+}
+
+export function getTeachers(): Promise<TeacherEntry[]> {
+  teachersPromise ??= request<{ teachers: TeacherEntry[] }>("/teachers")
+    .then((data) => data.teachers)
+    .catch((err) => {
+      teachersPromise = null;
+      throw err;
+    });
+  return teachersPromise;
 }

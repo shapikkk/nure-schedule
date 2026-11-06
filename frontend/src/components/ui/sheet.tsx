@@ -1,42 +1,53 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
 const EXIT_MS = 220;
-/** Past this many pixels (or a decisive flick) the drag becomes a dismissal. */
 const DISMISS_PX = 90;
 const DISMISS_VELOCITY = 0.5;
-const INTERACTIVE = "button, a, input, select, textarea, [role='button']";
+const INTERACTIVE = "button, a, input, select, textarea, [role='button'], [role='tab']";
 
 type SheetProps = {
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
   children: React.ReactNode;
-  /** Pinned to the bottom of the sheet, outside the scrolling body. */
+  subheader?: React.ReactNode;
   footer?: React.ReactNode;
+  size?: "auto" | "tall";
+  initialFocus?: React.RefObject<HTMLElement | null>;
   className?: string;
 };
 
-/**
- * Bottom sheet on phones, centered dialog from `sm:` up. Deliberately not a
- * native <select>/<dialog>: those give us the OS picker chrome we're trying to
- * get away from, and neither can be styled to match the app.
- */
-export function Sheet({ open, onClose, title, children, footer, className }: SheetProps) {
+export function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+  subheader,
+  footer,
+  size = "auto",
+  initialFocus,
+  className,
+}: SheetProps) {
   const [mounted, setMounted] = React.useState(open);
   const [visible, setVisible] = React.useState(false);
   const [dragY, setDragY] = React.useState(0);
   const [dragging, setDragging] = React.useState(false);
+  const [chrome, setChrome] = React.useState(0);
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const topRef = React.useRef<HTMLDivElement>(null);
+  const bottomRef = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ startY: number; startTime: number } | null>(null);
   const onCloseRef = React.useRef(onClose);
+  const initialFocusRef = React.useRef(initialFocus);
 
   React.useLayoutEffect(() => {
     onCloseRef.current = onClose;
+    initialFocusRef.current = initialFocus;
   });
 
-  // Mount first, flip to visible on the next frame so the entry transition runs.
   React.useEffect(() => {
     if (open) {
       setMounted(true);
@@ -49,16 +60,28 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
     return () => clearTimeout(id);
   }, [open]);
 
+  React.useLayoutEffect(() => {
+    if (!mounted) return;
+    const measure = () =>
+      setChrome((topRef.current?.offsetHeight ?? 0) + (bottomRef.current?.offsetHeight ?? 0));
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (topRef.current) observer.observe(topRef.current);
+    if (bottomRef.current) observer.observe(bottomRef.current);
+    return () => observer.disconnect();
+  }, [mounted, footer]);
+
   React.useEffect(() => {
     if (!open) return;
 
-    // Hand focus to the sheet and give it back to whatever opened it, so
-    // keyboard and screen-reader users aren't left behind on the page.
     const opener = document.activeElement as HTMLElement | null;
     const focusTimer = setTimeout(() => {
-      const target = panelRef.current?.querySelector<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      );
+      const preferred = initialFocusRef.current?.current;
+      const target =
+        preferred ??
+        panelRef.current?.querySelector<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        );
       (target ?? panelRef.current)?.focus({ preventScroll: true });
     }, 0);
 
@@ -66,7 +89,6 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
       if (e.key === "Escape") onCloseRef.current();
     };
     const { overflow, paddingRight } = document.body.style;
-    // Compensate for the scrollbar we're about to remove, or desktop shifts.
     const gap = window.innerWidth - document.documentElement.clientWidth;
     document.body.style.overflow = "hidden";
     if (gap > 0) document.body.style.paddingRight = `${gap}px`;
@@ -89,7 +111,6 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!drag.current) return;
-    // Downward only — dragging up shouldn't peel the sheet off the bottom edge.
     setDragY(Math.max(0, e.clientY - drag.current.startY));
   };
 
@@ -105,8 +126,15 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
 
   if (!mounted) return null;
 
+  const bodyHeight = `calc(var(--sheet-max) - ${chrome}px)`;
+
   return createPortal(
-    <div className="fixed inset-0 z-[100]" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
+    <div
+      className="fixed inset-0 z-[100]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={typeof title === "string" ? title : undefined}
+    >
       <div
         onClick={onClose}
         className={cn(
@@ -120,42 +148,57 @@ export function Sheet({ open, onClose, title, children, footer, className }: She
         tabIndex={-1}
         style={{ transform: dragY ? `translateY(${dragY}px)` : undefined }}
         className={cn(
-          "absolute inset-x-0 bottom-0 flex max-h-[88svh] flex-col",
+          "absolute inset-x-0 bottom-0 flex flex-col outline-none [--sheet-max:calc(100svh-max(1.5rem,env(safe-area-inset-top)))]",
+          size === "tall" ? "h-[var(--sheet-max)]" : "max-h-[var(--sheet-max)]",
           "rounded-t-[1.75rem] border-t border-zinc-200/80 bg-white shadow-2xl",
           "dark:border-zinc-800 dark:bg-zinc-900",
-          // From sm: up it stops being a sheet and becomes a centered dialog.
-          "sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-[min(26rem,calc(100vw-2rem))] sm:max-h-[80vh]",
-          "sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border",
+          "sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border",
+          size === "tall"
+            ? "sm:w-[min(36rem,calc(100vw-2rem))] sm:[--sheet-max:min(44rem,85vh)]"
+            : "sm:w-[min(26rem,calc(100vw-2rem))] sm:[--sheet-max:85vh]",
           !dragging && "transition-transform duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)]",
-          visible ? "translate-y-0 sm:scale-100 sm:opacity-100" : "translate-y-full sm:translate-y-[-46%] sm:scale-95 sm:opacity-0",
+          visible
+            ? "translate-y-0 sm:scale-100 sm:opacity-100"
+            : "translate-y-full sm:translate-y-[-46%] sm:scale-95 sm:opacity-0",
           "sm:transition-all",
           className,
         )}
       >
-        {/* The whole header is the drag target, not just the 4mm pill. */}
-        <div
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          className="shrink-0 cursor-grab touch-none pt-3 pb-1 active:cursor-grabbing sm:cursor-default"
-        >
-          <div className="mx-auto h-1.5 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700 sm:hidden" />
-          {title && (
-            <h2 className="px-5 pt-3 pb-1 text-[17px] font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-              {title}
-            </h2>
-          )}
+        <div ref={topRef} className="shrink-0">
+          <div
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            className="cursor-grab touch-none pt-3 pb-1 active:cursor-grabbing sm:cursor-default sm:pt-4"
+          >
+            <div className="mx-auto h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden dark:bg-zinc-700" />
+            {title && (
+              <h2 className="px-5 pt-3 pb-1 text-[17px] font-bold tracking-tight text-zinc-900 sm:pt-0 dark:text-zinc-50">
+                {title}
+              </h2>
+            )}
+          </div>
+          {subheader}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">{children}</div>
+        <ScrollArea
+          className="min-h-0"
+          style={{ "--sheet-body": bodyHeight, height: size === "tall" ? bodyHeight : undefined } as React.CSSProperties}
+          viewportClassName="max-h-[var(--sheet-body)] overscroll-contain [&>div]:!block"
+        >
+          <div className="px-2 pb-2">{children}</div>
+        </ScrollArea>
 
-        {footer && (
-          <div className="shrink-0 border-t border-zinc-100 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] dark:border-zinc-800">
-            {footer}
-          </div>
-        )}
-        {!footer && <div className="shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]" />}
+        <div ref={bottomRef} className="shrink-0">
+          {footer ? (
+            <div className="border-t border-zinc-100 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] dark:border-zinc-800">
+              {footer}
+            </div>
+          ) : (
+            <div className="pb-[max(0.75rem,env(safe-area-inset-bottom))]" />
+          )}
+        </div>
       </div>
     </div>,
     document.body,
